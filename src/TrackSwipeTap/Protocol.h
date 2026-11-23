@@ -45,4 +45,7 @@ namespace TrackSwipeTap
     /// wParam 1 puts the date and time in the middle of the taskbar, as GNOME's top bar shows them ("Nov 10  7:50 PM"),
     /// Windows' own clock hidden meanwhile; 0 gives the clock back.
     inline constexpr UINT CentreClock = WM_APP + 12;
+    /// wParam 1 makes the taskbar black whatever Windows' mode (its text and icons white, as on a dark taskbar); 0 gives
+    /// it back. (2 is a development aid: the light theme alone.)
+    inline constexpr UINT Black = WM_APP + 13;
 }

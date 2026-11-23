@@ -51,7 +51,9 @@ internal static class GesturePreferences
     public const string HideStartButton = "HideStartButton", HideTaskbarEdge = "HideTaskbarEdge", HideTopTaskbarInMissionControl = "HideTopTaskbarInMissionControl",
         LargeTrayIcons = "LargeTrayIcons", HideRunningIndicators = "HideRunningIndicators",
         /// <summary>The date and time in the middle of the taskbar, as GNOME's top bar shows them.</summary>
-        CentreClock = "CentreClock";
+        CentreClock = "CentreClock",
+        /// <summary>The taskbar black whatever Windows' mode (light or dark), as GNOME's top bar is.</summary>
+        BlackTaskbar = "BlackTaskbar";
 
     /// <summary>TrackSwipe's dock (pinned and open apps along the bottom of the screen). Off unless turned on.</summary>
     public const string ShowDock = "ShowDock";

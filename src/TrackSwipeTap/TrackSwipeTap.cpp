@@ -27,6 +27,7 @@
 #include <winrt/Windows.UI.Text.h>
 #include <winrt/Windows.UI.h>
 #include <winrt/Windows.UI.Xaml.Media.h>
+#include <winrt/Windows.UI.Xaml.Shapes.h>
 #include <winrt/Windows.UI.Xaml.Media.Imaging.h>
 #include <winrt/Windows.UI.Xaml.Media.Animation.h>
 #include <winrt/Windows.Storage.Streams.h>
@@ -661,6 +662,100 @@ namespace
             else fill.Opacity(1.0 - m_transparency / 100.0);
         }
 
+        // ---- Black --------------------------------------------------------------------------------------
+        // A taskbar that is black whatever Windows' mode, as GNOME's top bar is: a black rectangle laid over its own
+        // background (Explorer's is left as it is, under it), and its theme set to dark, so its text and icons are
+        // white on it in the light mode too. Properties set once; nothing runs after.
+
+        /// 0: as Windows draws it. 1: black. 2 is a development aid: the light theme alone, to see the theme take.
+        void SetBlack(int mode)
+        {
+            if (mode == m_black) return;
+            m_black = mode;
+            for (auto& frame : m_frames) ApplyBlack(frame);
+            RefreshArtwork();
+            UpdateLabels();           // TrackSwipe's own text follows the taskbar's theme
+            UpdateDesktopBars(false);
+            UpdateClocks();
+        }
+
+        void ApplyBlack(weak_ref<FrameworkElement> const& weak)
+        {
+            auto frame = weak.get();
+            if (!frame) return;
+            // The theme, on the frame and on the tray beside it (nearer than wherever Explorer sets the taskbar's own).
+            SetTheme(frame);
+            if (auto tray = FindByName(TopOf(frame), L"SystemTrayFrameGrid")) SetTheme(tray);
+            // The cover, straight after Explorer's fill: under the edge line, the buttons and everything else.
+            auto background = FindByName(frame, L"BackgroundControl");
+            auto fill = background ? FindByName(background, L"BackgroundFill") : nullptr;
+            auto panel = fill ? Media::VisualTreeHelper::GetParent(fill).try_as<Controls::Panel>() : nullptr;
+            if (!panel) return;
+            std::erase_if(m_blackCovers, [](auto& cover) { return !cover.first.get(); });
+            Shapes::Rectangle cover{ nullptr };
+            for (auto& [owner, existing] : m_blackCovers) if (owner.get() == panel) cover = existing;
+            uint32_t index = 0;
+            if (m_black == 1)
+            {
+                if (cover && panel.Children().IndexOf(cover, index)) return; // already there
+                if (!cover)
+                {
+                    cover = Shapes::Rectangle();
+                    cover.Fill(Media::SolidColorBrush(Windows::UI::Colors::Black()));
+                    cover.IsHitTestVisible(false);
+                    m_blackCovers.emplace_back(make_weak(panel), cover);
+                }
+                uint32_t after = 0;
+                if (panel.Children().IndexOf(fill, after)) panel.Children().InsertAt(after + 1, cover);
+                else panel.Children().Append(cover);
+            }
+            else if (cover)
+            {
+                if (panel.Children().IndexOf(cover, index)) panel.Children().RemoveAt(index);
+                std::erase_if(m_blackCovers, [&](auto& item) { return item.second == cover; });
+            }
+        }
+
+        ElementTheme BlackTheme() const
+        {
+            return m_black == 1 ? ElementTheme::Dark : m_black == 2 ? ElementTheme::Light : ElementTheme::Default;
+        }
+
+        /// Sets the theme on an element, and keeps it set if Explorer sets its own there later.
+        void SetTheme(FrameworkElement const& element)
+        {
+            std::erase_if(m_themed, [](auto& weak) { return !weak.get(); });
+            auto known = false;
+            for (auto& weak : m_themed) if (weak.get() == element) known = true;
+            if (!known)
+            {
+                if (m_black == 0) return; // never touched: nothing to give back
+                m_themed.push_back(make_weak(element));
+                element.RegisterPropertyChangedCallback(FrameworkElement::RequestedThemeProperty(), [this](DependencyObject const& sender, DependencyProperty const&)
+                {
+                    try
+                    {
+                        if (auto e = sender.try_as<FrameworkElement>(); e && m_black != 0 && e.RequestedTheme() != BlackTheme()) e.RequestedTheme(BlackTheme());
+                    }
+                    catch (...) {}
+                });
+            }
+            if (element.RequestedTheme() != BlackTheme()) element.RequestedTheme(BlackTheme());
+        }
+
+        /// Light and dark taskbars show different artwork for some apps: a black one is dark.
+        bool LightArtwork() const { return m_black != 1 && LightTaskbar(); }
+
+        void RefreshArtwork()
+        {
+            if (auto light = LightArtwork(); light != m_lightTaskbar)
+            {
+                m_lightTaskbar = light;
+                m_iconCache.clear();
+                for (auto& item : m_appIcons) ApplyAppIcon(item);
+            }
+        }
+
         // ---- Desktops -----------------------------------------------------------------------------------
         // GNOME's top bar: a dot for each virtual desktop, the current one drawn as a longer pill that slides along as
         // the desktop changes; a click opens the overview (TrackSwipe's Mission Control). Explorer keeps the desktop
@@ -1140,13 +1235,14 @@ namespace
             // Its parts may not exist yet: look once it has loaded too.
             frame.Loaded([this, weak = make_weak(frame)](auto&&, auto&&)
             {
-                try { FindEdge(weak); for (auto& item : m_edges) Apply(item, m_edgeHidden); Pad(weak); ApplyTransparency(weak); UpdateDesktopBars(false); UpdateClocks(); }
+                try { FindEdge(weak); for (auto& item : m_edges) Apply(item, m_edgeHidden); Pad(weak); ApplyTransparency(weak); ApplyBlack(weak); UpdateDesktopBars(false); UpdateClocks(); }
                 catch (...) {}
             });
             FindEdge(m_frames.back());
             for (auto& item : m_edges) Apply(item, m_edgeHidden);
             Pad(m_frames.back());
             ApplyTransparency(m_frames.back());
+            ApplyBlack(m_frames.back());
         }
 
         /// With the Start button hidden, leaves space before the first app button (a left margin on the button strip);
@@ -1240,6 +1336,7 @@ namespace
                 {
                     if (auto i = weak.get(); i && (m_iconSize > 0 || m_textSize > 0)) ScaleTray(i);
                     UpdateClocks(); // a rebuilt clock is hidden again
+                    if (m_black != 0) for (auto& frame : m_frames) ApplyBlack(frame); // a tray that loaded after its taskbar
                 }
                 catch (...) {}
             });
@@ -2140,7 +2237,7 @@ namespace
             }
             catch (...) {}
             // TrackSwipe may run as administrator; let its commands through.
-            for (auto message : { TrackSwipeTap::StartButton, TrackSwipeTap::EdgeLine, TrackSwipeTap::Query, TrackSwipeTap::Dump, TrackSwipeTap::TrayIcons, TrackSwipeTap::Indicators, TrackSwipeTap::TrayText, TrackSwipeTap::AppIcons, TrackSwipeTap::Retire, TrackSwipeTap::AppName, TrackSwipeTap::Transparency, TrackSwipeTap::CentreClock, static_cast<UINT>(WM_COPYDATA) })
+            for (auto message : { TrackSwipeTap::StartButton, TrackSwipeTap::EdgeLine, TrackSwipeTap::Query, TrackSwipeTap::Dump, TrackSwipeTap::TrayIcons, TrackSwipeTap::Indicators, TrackSwipeTap::TrayText, TrackSwipeTap::AppIcons, TrackSwipeTap::Retire, TrackSwipeTap::AppName, TrackSwipeTap::Transparency, TrackSwipeTap::CentreClock, TrackSwipeTap::Black, static_cast<UINT>(WM_COPYDATA) })
                 ChangeWindowMessageFilterEx(m_control, message, MSGFLT_ALLOW, nullptr);
         }
 
@@ -2163,6 +2260,7 @@ namespace
                     case TrackSwipeTap::AppName: tap->SetTopLeft(static_cast<int>(wParam), lParam != 0); return 1;
                     case TrackSwipeTap::Transparency: tap->SetTransparency(static_cast<int>(wParam)); return 1;
                     case TrackSwipeTap::CentreClock: tap->SetCentreClock(wParam != 0); return 1;
+                    case TrackSwipeTap::Black: tap->SetBlack(static_cast<int>(wParam)); return 1;
                     case DesktopsChanged: tap->DesktopsMoved(); return 1;
                     case WM_COPYDATA: tap->ReceiveDockIcons(reinterpret_cast<COPYDATASTRUCT const*>(lParam)); return 1;
                     case WM_TIMER:
@@ -2170,13 +2268,8 @@ namespace
                         if (wParam == ClockTimer) { tap->ClockTick(); return 0; }
                         break;
                     case ColorsChanged:
-                        // Light and dark taskbars show different artwork for some apps.
-                        if (auto light = LightTaskbar(); light != tap->m_lightTaskbar)
-                        {
-                            tap->m_lightTaskbar = light;
-                            tap->m_iconCache.clear();
-                            for (auto& item : tap->m_appIcons) tap->ApplyAppIcon(item);
-                        }
+                        tap->RefreshArtwork(); // light and dark taskbars show different artwork for some apps
+                        for (auto& frame : tap->m_frames) tap->ApplyBlack(frame); // a black taskbar stays black through it
                         tap->UpdateLabels(); // the app name's colour follows the taskbar's
                         tap->UpdateDesktopBars(false); // and so do the desktop dots
                         tap->UpdateClocks(); // and the clock's
@@ -2236,6 +2329,9 @@ namespace
         bool m_buttonsHidden = false;          // something stands in for the app buttons (the name, or the desktops)
         bool m_dockOn = false;                 // TrackSwipe's dock is on: windows minimize into it
         int m_transparency = 0;                // the taskbar's background, in percent see-through
+        int m_black = 0;                       // 1: the taskbar black and its theme dark, whatever Windows' mode
+        std::vector<std::pair<weak_ref<Controls::Panel>, Shapes::Rectangle>> m_blackCovers; // per taskbar
+        std::vector<weak_ref<FrameworkElement>> m_themed; // elements whose theme is kept set
         bool m_desktops = false;               // the desktops stand in for the app buttons
         HKEY m_desktopKey = nullptr;           // Explorer's list of them, watched for changes
         HANDLE m_desktopEvent = nullptr, m_desktopWait = nullptr;
