@@ -105,6 +105,8 @@ namespace
     constexpr UINT ColorsChanged = WM_APP + 42;
     /// Posted to the control window when Explorer's list of virtual desktops, or which one is current, changes.
     constexpr UINT DesktopsChanged = WM_APP + 43;
+    /// Posted to the control window after a black taskbar's theme is set: the tray's text is looked over once it has taken.
+    constexpr UINT WhitenTray = WM_APP + 44;
 
     /// The taskbar is light (Settings, Personalisation, Colours: "Choose your mode").
     bool LightTaskbar()
@@ -686,6 +688,9 @@ namespace
             // The theme, on the frame and on the tray beside it (nearer than wherever Explorer sets the taskbar's own).
             SetTheme(frame);
             if (auto tray = FindByName(TopOf(frame), L"SystemTrayFrameGrid")) SetTheme(tray);
+            // Then, once the theme has gone through the tray, the glyphs it doesn't reach (below).
+            if (m_black == 1) { if (m_control) PostMessageW(m_control, WhitenTray, 0, 0); }
+            else RestoreTrayColours();
             // The cover, straight after Explorer's fill: under the edge line, the buttons and everything else.
             auto background = FindByName(frame, L"BackgroundControl");
             auto fill = background ? FindByName(background, L"BackgroundFill") : nullptr;
@@ -714,6 +719,81 @@ namespace
                 if (panel.Children().IndexOf(cover, index)) panel.Children().RemoveAt(index);
                 std::erase_if(m_blackCovers, [&](auto& item) { return item.second == cover; });
             }
+        }
+
+        // Explorer colours some tray glyphs itself, from Windows' mode rather than from the taskbar's theme: the
+        // battery's charge level is black in the light mode, and so invisible on a black taskbar. While the taskbar is
+        // black, tray text that is black is made white, and kept white when Explorer sets it again (the charge
+        // changing); coloured text (green while charging, the battery saver's yellow) is left as it is.
+
+        struct TrayText
+        {
+            weak_ref<Controls::TextBlock> text;
+            bool whitened = false; // TrackSwipe made it white: given back when the option goes off
+        };
+
+        /// On the taskbar's thread, a moment after the theme was set: every piece of text in every tray.
+        void WhitenTrays()
+        {
+            if (m_black != 1) return;
+            std::erase_if(m_trayTexts, [](auto& item) { return !item.text.get(); });
+            for (auto& weak : m_frames)
+                if (auto frame = weak.get())
+                    if (auto tray = FindByName(TopOf(frame), L"SystemTrayFrameGrid")) WhitenUnder(tray);
+        }
+
+        void WhitenUnder(DependencyObject const& root, int depth = 0)
+        {
+            if (auto text = root.try_as<Controls::TextBlock>())
+            {
+                TrayText* known = nullptr;
+                for (auto& item : m_trayTexts) if (item.text.get() == text) known = &item;
+                if (!known)
+                {
+                    m_trayTexts.push_back(TrayText{ make_weak(text) });
+                    known = &m_trayTexts.back();
+                    text.RegisterPropertyChangedCallback(Controls::TextBlock::ForegroundProperty(), [this](DependencyObject const& sender, DependencyProperty const&)
+                    {
+                        try
+                        {
+                            auto changed = sender.try_as<Controls::TextBlock>();
+                            if (!changed || m_black != 1) return;
+                            for (auto& item : m_trayTexts) if (item.text.get() == changed) { Whiten(item); return; }
+                        }
+                        catch (...) {}
+                    });
+                }
+                Whiten(*known);
+                return;
+            }
+            if (depth > 60) return;
+            auto count = Media::VisualTreeHelper::GetChildrenCount(root);
+            for (int i = 0; i < count; ++i) WhitenUnder(Media::VisualTreeHelper::GetChild(root, i), depth + 1);
+        }
+
+        static void Whiten(TrayText& item)
+        {
+            auto text = item.text.get();
+            auto brush = text ? text.Foreground().try_as<Media::SolidColorBrush>() : nullptr;
+            if (!brush) return;
+            auto colour = brush.Color();
+            if (colour.A == 0 || colour.R > 0x40 || colour.G > 0x40 || colour.B > 0x40) return; // not black: white already, or a colour that means something
+            text.Foreground(Media::SolidColorBrush(Windows::UI::Colors::White()));
+            item.whitened = true;
+        }
+
+        /// The option went off: what was made white goes back to the colour Explorer gives it in Windows' mode now.
+        void RestoreTrayColours()
+        {
+            for (auto& item : m_trayTexts)
+            {
+                if (!item.whitened) continue;
+                item.whitened = false;
+                if (auto text = item.text.get())
+                    text.Foreground(Media::SolidColorBrush(LightTaskbar()
+                        ? Windows::UI::ColorHelper::FromArgb(0xE4, 0, 0, 0) : Windows::UI::Colors::White()));
+            }
+            std::erase_if(m_trayTexts, [](auto& item) { return !item.text.get(); });
         }
 
         ElementTheme BlackTheme() const
@@ -2262,6 +2342,7 @@ namespace
                     case TrackSwipeTap::CentreClock: tap->SetCentreClock(wParam != 0); return 1;
                     case TrackSwipeTap::Black: tap->SetBlack(static_cast<int>(wParam)); return 1;
                     case DesktopsChanged: tap->DesktopsMoved(); return 1;
+                    case WhitenTray: tap->WhitenTrays(); return 1;
                     case WM_COPYDATA: tap->ReceiveDockIcons(reinterpret_cast<COPYDATASTRUCT const*>(lParam)); return 1;
                     case WM_TIMER:
                         if (wParam == RecheckTimer) { tap->Recheck(); return 0; }
@@ -2332,6 +2413,7 @@ namespace
         int m_black = 0;                       // 1: the taskbar black and its theme dark, whatever Windows' mode
         std::vector<std::pair<weak_ref<Controls::Panel>, Shapes::Rectangle>> m_blackCovers; // per taskbar
         std::vector<weak_ref<FrameworkElement>> m_themed; // elements whose theme is kept set
+        std::vector<TrayText> m_trayTexts;     // the tray's text, watched for black that Explorer sets itself
         bool m_desktops = false;               // the desktops stand in for the app buttons
         HKEY m_desktopKey = nullptr;           // Explorer's list of them, watched for changes
         HANDLE m_desktopEvent = nullptr, m_desktopWait = nullptr;
