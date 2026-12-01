@@ -17,7 +17,7 @@ internal sealed partial class MissionControl : IDisposable
 
     /// <remarks>For <see cref="HitKind.NewDesktop"/>, <see cref="Hit.Desktop"/> is where the new desktop goes.</remarks>
     /// <remarks>For <see cref="HitKind.Card"/>, <see cref="Hit.Desktop"/> is the neighbouring desktop whose card it is.</remarks>
-    private enum HitKind { None, Window, Desktop, CloseDesktop, AddDesktop, DisabledControl, DropDesktop, NewDesktop, Card }
+    private enum HitKind { None, Window, Desktop, CloseDesktop, AddDesktop, DisabledControl, DropDesktop, NewDesktop, Card, DropMonitor }
 
     private readonly record struct Hit(HitKind Kind, Part? Window = null, int Desktop = -1);
 
@@ -766,6 +766,7 @@ internal sealed partial class MissionControl : IDisposable
     /// <param name="defer">Register only what the first frame shows; queue the rest for <see cref="RunDeferred"/>.</param>
     private void Build(DesktopScene scene, bool defer = false)
     {
+        RemoveDragGhosts(); // a window dropped on another monitor takes its place in that monitor's spread now
         RecycleTileDecorations();
         _deferred.Clear();
         _prepared = null;
@@ -1170,6 +1171,9 @@ internal sealed partial class MissionControl : IDisposable
             if (spread[i].Sprite.Item.IsMinimized) spread[i].From = Rectangle.Inflate(to, -to.Width / 12, -to.Height / 12);
             if (isCurrent) plan.Windows.Add(spread[i]);
         }
+        if (isCurrent && spread.Count > 0)
+            Log.Verbose($"Spread on the monitor at {surface.Monitor.X},{surface.Monitor.Y}: " + string.Join("; ", spread.Select(part =>
+                $"{part.Sprite.Item.Window:X} at {part.To.X},{part.To.Y} {part.To.Width}x{part.To.Height}")) + ".");
     }
 
     private void Render(Plan plan, double openness)

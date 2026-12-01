@@ -30,6 +30,7 @@
     <Compile Include="..\..\src\TrackSwipe\Overlay\DesktopBarLayout.cs" Link="Overlay\DesktopBarLayout.cs" />
     <Compile Include="..\..\src\TrackSwipe\Overlay\TaskbarTarget.cs" Link="Overlay\TaskbarTarget.cs" />
     <Compile Include="..\..\src\TrackSwipe\Overlay\DesktopReorder.cs" Link="Overlay\DesktopReorder.cs" />
+    <Compile Include="..\..\src\TrackSwipe\Overlay\MonitorPlacement.cs" Link="Overlay\MonitorPlacement.cs" />
     <Compile Include="..\..\src\TrackSwipe\Overlay\RestoreFrameHistory.cs" Link="Overlay\RestoreFrameHistory.cs" />
     <Compile Include="..\..\src\TrackSwipe\Overlay\RestoreCoverLayout.cs" Link="Overlay\RestoreCoverLayout.cs" />
     <Compile Include="..\..\src\TrackSwipe\Overlay\SwitchLanding.cs" Link="Overlay\SwitchLanding.cs" />

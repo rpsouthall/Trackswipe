@@ -24,6 +24,8 @@ Windows switches desktops with a canned animation that plays *after* you swipe. 
   - Click a desktop to switch to it, drag desktops to reorder them, add one with **+**, close one with its **×**.
   - Swipe sideways to look at the neighbouring desktops' windows.
 - **Or GNOME's overview.** Choose **Overview style > GNOME** and the same swipe up shrinks each desktop to a card, wallpaper and all, with its windows spread inside it and the desktops either side showing at the edges of the screen. Small previews of every desktop sit along the top from the start. Swipe sideways, or click a neighbouring desktop, to slide along to it; everything Mission Control does (dragging windows between desktops, reordering, adding and closing them) works the same. The desktops sit on a plain dark grey, and the current one's preview is outlined in your accent colour. With the dock on, it becomes the overview's dash: away entirely until the overview opens, as a rounded dark panel of its own, like GNOME's dash, in place of the glass.
+- **Several monitors.** Windows has one set of desktops for all your monitors, and TrackSwipe follows it: a swipe slides every monitor at once, and the overview opens on each, showing that monitor's own windows, wallpaper and desktop previews. **Drag a window from one monitor's overview into another's** to move it to that monitor (it keeps its size, and stays maximized or minimized if it was).
+- **A gap between desktops** as they slide, so they read as separate places rather than one wide picture.
 - **Works with Windows, not around it.** The switch itself is Windows' own (instantly, with its animation suppressed), so window focus, taskbar and virtual desktop state stay exactly as Windows expects.
 - **Light.** A single native executable of about 5.5 MB. About 10 MB of memory after start-up and 20 to 30 MB in use (Windows Task Manager's Memory column), and no CPU use while idle: ordinary pointer movement is filtered out the moment it arrives.
 
@@ -127,7 +129,7 @@ Touch data stays in memory and is never stored. The log in `%LOCALAPPDATA%\Track
 
 - TrackSwipe relies on two undocumented parts of Windows 11: DWM's shared thumbnail visuals and Explorer's virtual desktop interface. They're checked at start-up. If a Windows update changes them, TrackSwipe says so (or falls back to the keyboard shortcut for switching).
 - DWM thumbnails don't include window shadows or the Mica/Acrylic backdrop, so apps that rely on it get a matching solid backing during the animation.
-- The desktop bar appears on the primary monitor only.
+- With more than one monitor, wallpapers are drawn from their image files (Windows gives no reliable picture of them then), so desktop icons don't take part in the slide, and desktops with different wallpapers all slide with the current one's.
 - Full-screen games aren't detected yet.
 
 ## License

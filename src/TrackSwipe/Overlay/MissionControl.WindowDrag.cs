@@ -78,21 +78,70 @@ internal sealed partial class MissionControl
         var viewport = new RectangleF(PointF.Empty, plan.Surface.Monitor.Size);
         drag.Part.Backing?.Place(shown, 255, viewport);
         drag.Part.Sprite.Place(shown, 255, viewport);
+        ShowOnOtherMonitors(drag);
 
         var target = DropTarget(drag);
         SetHover(target.Plan, target.Hit);
     }
 
+    /// <summary>
+    /// A dragged window's picture on the monitors it wasn't picked up on. Each monitor's overview is a window of its
+    /// own, so a thumbnail can't cross from one to the next: as the dragged one passes the edge, a second thumbnail
+    /// of the same window carries on from there, at the same place and size.
+    /// </summary>
+    private readonly List<(Plan Plan, Sprite Sprite)> _dragGhosts = new();
+
+    /// <summary>A window dropped on another monitor: where it was let go there, which its place in that monitor's spread grows from.</summary>
+    private (IntPtr Window, ThumbnailSurface Surface, SpriteFrame Frame)? _arrivedOnMonitor;
+
+    private void ShowOnOtherMonitors(WindowDrag drag)
+    {
+        var onScreen = drag.Shown;
+        onScreen.Offset(drag.Plan.Surface.Monitor.X, drag.Plan.Surface.Monitor.Y);
+        foreach (var other in _plans)
+        {
+            if (other == drag.Plan) continue;
+            var monitor = other.Surface.Monitor;
+            var local = onScreen;
+            local.Offset(-monitor.X, -monitor.Y);
+            var view = new RectangleF(PointF.Empty, monitor.Size);
+            var index = _dragGhosts.FindIndex(ghost => ghost.Plan == other);
+            if (!local.IntersectsWith(view))
+            {
+                if (index >= 0) _dragGhosts[index].Sprite.Place(local, 0, view); // off this monitor again: hidden, kept for its return
+                continue;
+            }
+            if (index < 0)
+            {
+                if (other.Surface.Add(drag.Part.Sprite.Item) is not { } ghost) continue;
+                _dragGhosts.Add((other, ghost));
+                index = _dragGhosts.Count - 1;
+            }
+            other.Surface.Restack(new[] { _dragGhosts[index].Sprite }); // above that monitor's spread and bar
+            _dragGhosts[index].Sprite.Place(local, 255, view);
+        }
+    }
+
+    private void RemoveDragGhosts()
+    {
+        foreach (var (plan, sprite) in _dragGhosts) plan.Surface.Remove(sprite);
+        _dragGhosts.Clear();
+    }
+
     private static void RaiseDragged(WindowDrag drag) => drag.Plan.Surface.Restack(drag.Part.Backing is { } backing
         ? new[] { backing, drag.Part.Sprite } : new[] { drag.Part.Sprite });
 
-    /// <summary>The desktop tile, or the add button, under the pointer: any monitor's bar, once fully revealed.</summary>
+    /// <summary>
+    /// The desktop tile, or the add button, under the pointer: any monitor's bar, once fully revealed. Otherwise,
+    /// anywhere on another monitor's overview: the window moves to that monitor.
+    /// </summary>
     private (Plan? Plan, Hit Hit) DropTarget(WindowDrag drag)
     {
-        if (!drag.Lifted || _barRevealAnimating || BarExpansion < 0.98) return (null, default);
+        if (!drag.Lifted) return (null, default);
         var screen = new Point(drag.Plan.Surface.Monitor.X + drag.Pointer.X, drag.Plan.Surface.Monitor.Y + drag.Pointer.Y);
         foreach (var plan in _plans)
         {
+            if (_barRevealAnimating || BarExpansion < 0.98) break; // the bars aren't there to drop on yet
             if (plan.Tiles.Count == 0) continue;
             var point = new Point(screen.X - plan.Surface.Monitor.X, screen.Y - plan.Surface.Monitor.Y);
             var (zones, addZone) = DesktopBarLayout.DropZones(plan.Tiles.Select(tile => tile.Bounds).ToArray(), plan.AddTile,
@@ -105,6 +154,8 @@ internal sealed partial class MissionControl
             if (DesktopBarLayout.NewDesktopSlot(plan.Tiles.Select(tile => tile.Bounds).ToArray(), zones, addZone, current, point) is { } slot)
                 return (plan, new Hit(HitKind.NewDesktop, Desktop: slot));
         }
+        if (_plans.FirstOrDefault(plan => plan.Surface.Monitor.Contains(screen)) is { } over && over != drag.Plan)
+            return (over, new Hit(HitKind.DropMonitor));
         return (null, default);
     }
 
@@ -119,7 +170,11 @@ internal sealed partial class MissionControl
         drag.Plan.Surface.ReleasePointer();
         if (!drag.Lifted) return false;
         SetHover(null, default);
-        if (!DropWindow(drag, target.Plan, target.Hit)) SnapWindowBack(drag);
+        if (!DropWindow(drag, target.Plan, target.Hit))
+        {
+            RemoveDragGhosts();
+            SnapWindowBack(drag);
+        }
         return true;
     }
 
@@ -130,12 +185,56 @@ internal sealed partial class MissionControl
         _consumePointerRelease = true; // Escape/capture loss must not turn the later button-up into a click
         drag.Plan.Surface.ReleasePointer();
         SetHover(null, default);
+        RemoveDragGhosts();
         if (drag.Lifted) SnapWindowBack(drag);
+    }
+
+    /// <summary>
+    /// Dropped on another monitor's overview: the window itself moves to that monitor (as dragging it there by its
+    /// title bar would leave it), and the overview is laid out again, the window growing into that monitor's spread
+    /// from where it was let go.
+    /// </summary>
+    private bool DropOnMonitor(WindowDrag drag, Plan targetPlan)
+    {
+        if (_scene?.Desktops is not { } desktops) return false;
+        var window = drag.Part.Sprite.Item.Window;
+        var from = drag.Plan.Surface;
+        var to = targetPlan.Surface;
+        if (!MonitorMove.Move(window, from.WorkArea, to.WorkArea))
+        {
+            Log.Write("Moving a window to another monitor was refused.");
+            return false;
+        }
+        var viewed = desktops.Ids[_scene.Current];
+        var local = drag.Shown;
+        local.Offset(from.Monitor.X - to.Monitor.X, from.Monitor.Y - to.Monitor.Y);
+        _arrivedOnMonitor = (window, to, new SpriteFrame(0, local, 1, new RectangleF(PointF.Empty, to.Monitor.Size)));
+        BeginDesktopEdit();
+        RaiseDragged(drag); // ungrouping the bar put the miniatures above it
+        foreach (var (plan, sprite) in _dragGhosts) plan.Surface.Restack(new[] { sprite });
+        // What's left of it on the monitor it came from fades where it is; then the overview is laid out afresh.
+        var now = Clock.Now;
+        const double fade = 0.18;
+        var begin = (long)(now * Stopwatch.Frequency);
+        var here = new SpriteFrame(0, drag.Shown, 1, new RectangleF(PointF.Empty, from.Monitor.Size));
+        var gone = here with { Time = fade, Opacity = 0 };
+        drag.Part.Sprite.Animate(new[] { here, gone }, begin);
+        drag.Part.Backing?.Animate(new[] { here, gone }, begin);
+        _droppedWindow = (drag.Part, gone);
+        // Refreshed once the fade is done and the window is still where Explorer has it (its desktop doesn't change).
+        var desktop = _windowDesktops.GetDesktopId(window) is { } id && desktops.Ids.Contains(id) ? id : viewed;
+        _desktopChange = new(desktop, viewed, viewed, false, now + fade, true, now + fade + 1, null, window);
+        Composition.Flush();
+        FramesNeeded?.Invoke();
+        Log.Write($"Moved a window to the monitor at {to.Monitor.X},{to.Monitor.Y} by dragging it in Mission Control.");
+        return true;
     }
 
     private bool DropWindow(WindowDrag drag, Plan? targetPlan, Hit hit)
     {
         if (targetPlan is null || _switcher is null || _scene?.Desktops is not { } desktops) return false;
+        if (hit.Kind == HitKind.DropMonitor) return DropOnMonitor(drag, targetPlan);
+        RemoveDragGhosts(); // into a desktop's preview: nothing of it stays on another monitor
         var window = drag.Part.Sprite.Item.Window;
         var viewed = desktops.Ids[_scene.Current];
         RectangleF landing;

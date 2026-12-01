@@ -180,6 +180,8 @@ internal sealed partial class MissionControl
     {
         _desktopChange = null;
         _barTransitionUntil = null;
+        _arrivedOnMonitor = null;
+        RemoveDragGhosts();
         _tilePositions.Clear();
         foreach (var plan in _plans) { Render(plan, 1); Paint(plan); }
         DisposeSpareTileDecorations();
@@ -236,6 +238,9 @@ internal sealed partial class MissionControl
               (change.Order is null || desktops.Ids.SequenceEqual(change.Order)) // and its new desktop is in place, if it was placed
             : change.Order is { } order ? desktops.Ids.SequenceEqual(order) : desktops.Ids.Contains(change.Desktop) == change.Added);
         if (change.Window != IntPtr.Zero && now < change.ReadyAt) return;
+        // Moved to another monitor: its own program does the moving, so wait until it has (or the deadline).
+        if (confirmed && _arrivedOnMonitor is { } arrived && arrived.Window == change.Window &&
+            !MonitorMove.Arrived(arrived.Window, arrived.Surface.Monitor)) confirmed = false;
         if (!confirmed && now < change.Deadline) return;
         _refreshingBar = true;
         try
@@ -279,6 +284,9 @@ internal sealed partial class MissionControl
             {
                 var target = FrameFor(plan, part, 1, 0, 0);
                 var from = oldFrames.TryGetValue(part.Sprite, out var previous) ? previous : target with { Opacity = 0 };
+                // A window dropped on this monitor from another: from where it was let go, not out of nothing.
+                if (_arrivedOnMonitor is { } arrived && plan.Surface == arrived.Surface && part.Slot == "spread" &&
+                    part.Sprite.Item.Window == arrived.Window) from = arrived.Frame;
                 if (change.Added && part.TileId == change.Desktop && plan.Tiles.FirstOrDefault(tile => tile.Id == change.Desktop) is { } added)
                     from = ScaleFrame(target, added.Bounds, 0, 0.76f, 16 * plan.Surface.Scale, 0);
                 if (from == target) continue;
@@ -294,6 +302,7 @@ internal sealed partial class MissionControl
                 tile.Decoration!.Animate(motion.Samples.Select(sample => InterpolateFrame(from, target, sample.Time, sample.Value)).ToArray(), begin);
             }
         }
+        _arrivedOnMonitor = null;
         foreach (var decoration in _spareTileDecorations.Values) decoration.Hide();
         RemoveStale();
         Composition.Flush();

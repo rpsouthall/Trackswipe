@@ -172,6 +172,9 @@ internal static class NativeMethods
     public static extern bool GetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT placement);
 
     [DllImport("user32.dll")]
+    public static extern bool SetWindowPlacement(IntPtr hwnd, ref WINDOWPLACEMENT placement);
+
+    [DllImport("user32.dll")]
     public static extern int GetWindowLongW(IntPtr hwnd, int index);
 
     [DllImport("user32.dll")]
