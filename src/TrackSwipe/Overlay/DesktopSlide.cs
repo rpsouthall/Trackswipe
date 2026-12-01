@@ -57,13 +57,6 @@ internal sealed class DesktopSlide(Swatches swatches)
         var reusable = _parts.Where(part => surfaces.Contains(part.Sprite.Surface) &&
             _surfaces.Any(previous => previous.Surface == part.Sprite.Surface && previous.Generation == part.Sprite.Surface.Generation))
             .ToDictionary(part => Key(part.Sprite.Surface, part.Sprite.Item, part.Layer));
-        // A monitor the slide has left (it plays on the one the pointer is on): its thumbnails go, rather than
-        // staying registered on a surface nobody shows. (On a surface that was disposed, they are gone already.)
-        foreach (var orphan in _parts.Where(part => !surfaces.Contains(part.Sprite.Surface)))
-        {
-            orphan.Sprite.Surface.Remove(orphan.Sprite);
-            if (orphan.Backing is { } backing) backing.Surface.Remove(backing);
-        }
         _parts.Clear();
         var reused = 0;
         var created = 0;

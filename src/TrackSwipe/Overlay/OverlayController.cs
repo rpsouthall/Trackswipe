@@ -64,7 +64,6 @@ internal sealed partial class OverlayController : IDisposable
         _slideSurfaces = new SurfaceSet(_swatches);
         _missionSurfaces = new SurfaceSet(_swatches);
         _peekSurfaces = new SurfaceSet(_swatches);
-        AimAtPointer();
         _slideSurfaces.Prepare();
         _missionSurfaces.Prepare();
         _peekSurfaces.Prepare();
@@ -153,7 +152,6 @@ internal sealed partial class OverlayController : IDisposable
         if (_mission.IsOpen) _mission.WakeScaledCopies(); // a pan or close may follow: compose the scaled copies first
         if (_jump is { ReleasedAt: null }) _jump = null; // fingers on the touchpad: that press wasn't a click after all
         if (_mission.IsVisible || _switchVisible is not null || _peekLanded is not null || _jump is not null) return;
-        AimAtPointer(); // this gesture plays on the monitor the pointer is on
         var scene = IdleScene();
         _prewarmed = (scene, Clock.Now);
         // Prepare the last-used gesture first. Other directions still use this scene when
@@ -163,23 +161,6 @@ internal sealed partial class OverlayController : IDisposable
         // Show desktop always: it's only this desktop's windows, reused while nothing changes, and a thumbnail
         // registered at the last moment can show blank for its first frame.
         _peek.Begin(scene, _peekSurfaces.Prepare());
-    }
-
-    /// <summary>
-    /// With several monitors, a desktop swipe and Mission Control play on the one the pointer is on, as a Mac's do on
-    /// the display being used; the others are left alone. (Windows has one set of desktops for all of them, so their
-    /// windows still change with the desktop, when the switch lands.) Show desktop stays on every monitor, as Windows'
-    /// own does. Only called while nothing is on screen.
-    /// </summary>
-    private void AimAtPointer()
-    {
-        if (Interop.NativeMethods.GetCursorPos(out var cursor)) AimAt(new Point(cursor.X, cursor.Y));
-    }
-
-    private void AimAt(Point point)
-    {
-        _slideSurfaces.Aim(point);
-        _missionSurfaces.Aim(point);
     }
 
     /// <summary>The desktop as it is now: the last capture while nothing has changed since, otherwise a fresh one.</summary>
