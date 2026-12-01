@@ -29,8 +29,11 @@ internal sealed class Swatches : IDisposable
     public SceneItem BackingFor(SceneItem window) => (window.IsDark ? _dark : _light).Item;
     public bool TryGet(SceneItem item, out GpuSwatch swatch) => _sources.TryGetValue(item.Window, out swatch!) || _wallpapers.TryGet(item, out swatch);
 
-    /// <summary>The wallpaper of a monitor other than the primary one, which Windows gives no thumbnail of (see <see cref="MonitorWallpapers"/>).</summary>
+    /// <summary>A monitor's wallpaper, for when there are several and Windows' thumbnail of it can't be relied on (see <see cref="MonitorWallpapers"/>).</summary>
     public SceneItem WallpaperFor(Screen screen, Rectangle virtualScreen) => _wallpapers.ItemFor(screen, virtualScreen);
+
+    /// <summary>Draws any monitor's wallpaper that is waiting to be drawn (a few tens of milliseconds each), ahead of the gesture that needs it.</summary>
+    public void WarmWallpapers() => _wallpapers.Warm();
 
     /// <param name="onTop">
     /// Drawn on the tile itself, a border over its edge (the card layout's previews), rather than a frame standing

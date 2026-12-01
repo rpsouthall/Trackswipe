@@ -600,7 +600,10 @@ internal sealed partial class OverlayController : IDisposable
         _invalidation.Arm(); // changes from here on mark this capture stale
         _idleLayout = Screen.AllScreens.Select(screen => (screen.Bounds, screen.WorkingArea)).ToArray();
         var exclude = _slideSurfaces.Handles.Concat(_missionSurfaces.Handles).Concat(_peekSurfaces.Handles).Concat(_mission.DecorationHandles).Concat(_swatches.Handles).ToHashSet();
-        return DesktopScene.Capture(VirtualDesktops.Read(), _windowDesktops, exclude, _swatches.WallpaperFor);
+        var scene = DesktopScene.Capture(VirtualDesktops.Read(), _windowDesktops, exclude, _swatches.WallpaperFor);
+        // Captured while idle (as TrackSwipe starts, or as fingers land): a wallpaper that changed is drawn now, not on the first frame.
+        _swatches.WarmWallpapers();
+        return scene;
     }
 
 }

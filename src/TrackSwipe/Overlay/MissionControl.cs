@@ -1036,7 +1036,7 @@ internal sealed partial class MissionControl : IDisposable
                 });
                 drawn.Add($"{(item.Kind == SceneKind.Wallpaper ? "wallpaper" : $"'{Shorten(DesktopScene.TitleOf(item.Window))}'")} {item.Frame.Width}x{item.Frame.Height} (source {sprite.SourceSize.Width}x{sprite.SourceSize.Height}) -> {to.Width}x{to.Height} at {to.X - tile.Bounds.X},{to.Y - tile.Bounds.Y}");
             }
-            Log.Verbose($"Preview of desktop {tile.Desktop + 1} on the monitor at {surface.Monitor.X},{surface.Monitor.Y}: tile {tile.Bounds.Width}x{tile.Bounds.Height}; {string.Join("; ", drawn)}.");
+            Log.Verbose($"Preview of desktop {tile.Desktop + 1} on the monitor at {surface.Monitor.X},{surface.Monitor.Y}: tile {tile.Bounds.Width}x{tile.Bounds.Height} at {tile.Bounds.X},{tile.Bounds.Y}; {string.Join("; ", drawn)}.");
             static string Shorten(string title) => title.Length > 24 ? title[..24] : title;
         }
 

@@ -171,18 +171,20 @@ internal sealed class DesktopScene
             switch (className.ToString())
             {
                 case "Progman" or "WorkerW": // wallpaper and desktop icons, shared by every desktop
-                    // With several monitors, where the desktop's window has no picture of its own, its thumbnail is
-                    // the primary monitor's wallpaper alone (at that monitor's size), though the window spans them
-                    // all: it belongs on the primary monitor, and the others' wallpapers are drawn from their images.
+                    // With several monitors, where the desktop's window has no picture of its own, its thumbnail can't
+                    // be relied on: it is one picture at the primary monitor's size, though the window spans them all,
+                    // and not always the primary's own wallpaper (seen: the largest monitor's, cut off at the primary's
+                    // size, so the laptop's wallpaper changed size as an overview landed). Every monitor's wallpaper
+                    // is drawn from its image instead, each fitted to its own monitor.
                     if ((GetWindowLongW(window, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) != 0 && Screen.AllScreens is { Length: > 1 } screens &&
                         screens.FirstOrDefault(screen => screen.Primary) is { } primary)
                     {
-                        items.Add(new SceneItem(window, primary.Bounds, primary.Bounds, SceneKind.Wallpaper, -1, false));
                         if (wallpaperFor is not null)
                         {
                             var all = screens.Select(screen => screen.Bounds).Aggregate(Rectangle.Union);
-                            foreach (var screen in screens.Where(screen => !screen.Primary)) items.Add(wallpaperFor(screen, all));
+                            foreach (var screen in screens) items.Add(wallpaperFor(screen, all));
                         }
+                        else items.Add(new SceneItem(window, primary.Bounds, primary.Bounds, SceneKind.Wallpaper, -1, false));
                         continue;
                     }
                     items.Add(new SceneItem(window, bounds, frame, SceneKind.Wallpaper, -1, false));

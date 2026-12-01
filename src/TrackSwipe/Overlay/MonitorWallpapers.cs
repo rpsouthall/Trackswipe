@@ -9,14 +9,15 @@ using Size = System.Drawing.Size;
 namespace TrackSwipe.Overlay;
 
 /// <summary>
-/// The wallpaper of every monitor but the primary one, drawn here from its image file.
+/// Each monitor's wallpaper, drawn here from its image file, for when there is more than one monitor.
 /// <para>
-/// Windows keeps the desktop's wallpaper out of reach of thumbnails: its window (Progman) has no picture of its own,
-/// and the thumbnail Windows gives of it is the primary monitor's wallpaper only, at that monitor's size, whichever
-/// monitor it is shown on. A slide or an overview on another monitor has nothing to show behind its windows, so that
-/// monitor's wallpaper is drawn once into a picture of the monitor's size, the way Windows fits it (fill, fit,
-/// stretch, centre, tile or span), and mirrored like any other. Drawn the first time a gesture needs it, and again
-/// only when the wallpaper changes.
+/// Windows keeps the desktop's wallpaper out of reach of thumbnails then: its window (Progman) has no picture of its
+/// own, and the thumbnail Windows gives of it is a single picture at the primary monitor's size, whichever monitor
+/// it is shown on, and not always the primary's own wallpaper (it has been the largest monitor's, cut off at the
+/// primary's size, so the laptop's wallpaper changed size as a slide or an overview landed). So each monitor's
+/// wallpaper is drawn once into a picture of that monitor's size, the way Windows fits it (fill, fit, stretch,
+/// centre, tile or span), and mirrored like any other. Drawn as TrackSwipe starts, and again only when a wallpaper
+/// or the monitors change.
 /// </para>
 /// </summary>
 internal sealed class MonitorWallpapers : IDisposable
@@ -29,6 +30,7 @@ internal sealed class MonitorWallpapers : IDisposable
         public GpuSwatch? Swatch;
         public WallpaperInfo Info;
         public Rectangle VirtualScreen;
+        public double CheckedAt; // when Windows was last asked what this monitor's wallpaper is
     }
 
     private static long _identity = -0x4000_0000; // apart from GpuSwatch's own made-up windows, which count down from -1
@@ -40,10 +42,18 @@ internal sealed class MonitorWallpapers : IDisposable
     /// </summary>
     public SceneItem ItemFor(Screen screen, Rectangle virtualScreen)
     {
+        var entry = _entries.FirstOrDefault(candidate => candidate.Monitor == screen.Bounds);
+        // Windows is asked what the wallpaper is at most every few seconds: scenes are captured as fingers land, and
+        // the answer comes from Explorer, a call across processes.
+        var now = Clock.Now;
+        if (entry is not null && entry.VirtualScreen == virtualScreen && now - entry.CheckedAt < 5) return entry.Item;
         var info = WallpaperInfo.For(screen.Bounds);
         var stamp = $"{info.Path}|{info.Position}|{info.Background.ToArgb()}|{info.Modified}|{virtualScreen}";
-        var entry = _entries.FirstOrDefault(candidate => candidate.Monitor == screen.Bounds);
-        if (entry is not null && entry.Stamp == stamp) return entry.Item;
+        if (entry is not null && entry.Stamp == stamp)
+        {
+            entry.CheckedAt = now;
+            return entry.Item;
+        }
         if (entry is not null)
         {
             entry.Swatch?.Dispose(); // thumbnails made from it keep the picture until they go
@@ -52,7 +62,7 @@ internal sealed class MonitorWallpapers : IDisposable
         var bounds = screen.Bounds;
         entry = new Entry
         {
-            Monitor = bounds, Stamp = stamp, Info = info, VirtualScreen = virtualScreen,
+            Monitor = bounds, Stamp = stamp, Info = info, VirtualScreen = virtualScreen, CheckedAt = now,
             Item = new SceneItem(new IntPtr(Interlocked.Decrement(ref _identity)), bounds, bounds, SceneKind.Wallpaper, -1, false),
         };
         _entries.Add(entry);
@@ -64,6 +74,13 @@ internal sealed class MonitorWallpapers : IDisposable
             _entries.Remove(gone);
         }
         return entry.Item;
+    }
+
+    /// <summary>Draws the pictures that haven't been drawn yet, so that a gesture's first frame doesn't wait for one.</summary>
+    public void Warm()
+    {
+        foreach (var entry in _entries.ToList())
+            if (entry.Swatch is null) TryGet(entry.Item, out _);
     }
 
     /// <summary>The picture behind one of this class's items, drawn now if it hasn't been yet.</summary>

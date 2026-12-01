@@ -20,6 +20,18 @@ internal sealed class DesktopSlide(Swatches swatches)
     /// <summary>A minimized window being restored as the slide lands: it grows out of its dock icon, in screen space.</summary>
     private const int Arriving = int.MaxValue - 1;
 
+    /// <summary>The grey behind the desktops, which shows in the gap between them (and past the first and last one).</summary>
+    private const int Backdrop = int.MaxValue - 2;
+
+    /// <summary>
+    /// The gap between one desktop and the next as they slide, as macOS and GNOME leave between theirs: it makes the
+    /// desktops read as separate places rather than one wide picture.
+    /// </summary>
+    private static int Gap(ThumbnailSurface surface) => (int)Math.Round(40 * surface.Scale);
+
+    /// <summary>From one desktop's left edge to the next's.</summary>
+    private static int Pitch(ThumbnailSurface surface) => surface.Monitor.Width + Gap(surface);
+
     private readonly List<(Sprite Sprite, Sprite? Backing, int Layer, int Width)> _parts = new();
     private readonly Dictionary<ThumbnailSurface, CompositionVisual> _groups = new();
     private readonly Dictionary<ThumbnailSurface, float> _offsets = new();
@@ -62,7 +74,8 @@ internal sealed class DesktopSlide(Swatches swatches)
         var created = 0;
         foreach (var surface in surfaces)
         {
-            // Wallpaper only where there's a desktop: past the first or last one, the rubber band shows black.
+            Add(surface, swatches.OverviewBackdrop, Backdrop);
+            // Wallpaper only where there's a desktop: past the first or last one, the rubber band shows the grey.
             for (var layer = -1; layer <= 1; layer++)
             {
                 if (!HasDesktop(layer)) continue;
@@ -117,7 +130,7 @@ internal sealed class DesktopSlide(Swatches swatches)
 
         void Add(ThumbnailSurface surface, SceneItem item, int layer)
         {
-            if (!item.Bounds.IntersectsWith(surface.Monitor)) return;
+            if (layer != Backdrop && !item.Bounds.IntersectsWith(surface.Monitor)) return; // the backdrop is a swatch, stretched over the monitor
             Sprite? sprite = null;
             Sprite? backing = null;
             if (reusable.Remove(Key(surface, item, layer), out var previous))
@@ -157,13 +170,15 @@ internal sealed class DesktopSlide(Swatches swatches)
         surface.RaiseGroup(group);
         var width = surface.Monitor.Width;
         var height = surface.Monitor.Height;
-        var span = new RectangleF(-width, 0, 3f * width, height); // the three desktops side by side
+        var pitch = Pitch(surface);
+        var span = new RectangleF(-pitch, 0, 2f * pitch + width, height); // the three desktops side by side, a gap between them
         foreach (var (sprite, backing, layer, _) in parts)
         {
+            if (layer == Backdrop) { sprite.Place(new Rectangle(Point.Empty, surface.Monitor.Size)); continue; } // under the group, still
             if (layer is Fixed or Arriving) continue;
             var destination = (RectangleF)sprite.Home;
-            destination.Offset(layer * width, 0);
-            var viewport = new RectangleF(layer * width, 0, width, height);
+            destination.Offset(layer * pitch, 0);
+            var viewport = new RectangleF(layer * pitch, 0, width, height);
             if (backing is not null) { surface.Group(backing, group); backing.Place(destination, 255, viewport, span); }
             surface.Group(sprite, group);
             sprite.Place(destination, 255, viewport, span);
@@ -192,7 +207,7 @@ internal sealed class DesktopSlide(Swatches swatches)
     {
         foreach (var (surface, group) in _groups)
         {
-            var offset = (float)(-progress * surface.Monitor.Width);
+            var offset = (float)(-progress * Pitch(surface));
             if (_offsets.TryGetValue(surface, out var current) && current == offset) continue;
             group.SetTranslation(offset, 0);
             _offsets[surface] = offset;
@@ -203,7 +218,7 @@ internal sealed class DesktopSlide(Swatches swatches)
     {
         foreach (var (surface, group) in _groups)
         {
-            var width = surface.Monitor.Width;
+            var width = Pitch(surface); // a desktop and the gap after it
             var frames = motion.Samples.Select(sample =>
                 new SpriteFrame(sample.Time, new RectangleF((float)(-sample.Value * width), 0, 0, 0), 1, null)).ToArray();
             using var transform = Composition.Device.CreateMatrixTransform();
