@@ -929,9 +929,10 @@ internal sealed partial class MissionControl : IDisposable
         var cards = Cards(scene);
         var margin = (int)((cards ? 24 : 40) * s);
 
-        // Desktop bar along the top of the primary monitor (not in App Exposé, which is about one app, not desktops).
+        // Desktop bar along the top of every monitor (not in App Exposé, which is about one app, not desktops): the
+        // desktops are one set shared by all the monitors, and each shows its own part of them.
         var top = work.Top + margin;
-        if (surface.IsPrimary && scene.App is null)
+        if (scene.App is null)
         {
             var count = scene.DesktopCount;
             var canAdd = _switcher is not null && scene.Desktops is not null;
@@ -1007,10 +1008,12 @@ internal sealed partial class MissionControl : IDisposable
             var scale = tile.Bounds.Width / (double)screen.Width;
             var lift = tile.Bounds.Bottom + (int)(20 * s);
             var items = scene.Wallpapers.Concat(scene.VisibleWindowsOn(tile.Desktop).Where(item => item.IsAppWindow));
+            var drawn = new List<string>();
             foreach (var item in items)
             {
                 var slot = $"tile:{tile.Id}";
-                if (!item.Bounds.IntersectsWith(surface.Monitor)) continue;
+                // A window on the monitor most of it is on only, as in the spread below.
+                if (item.Kind == SceneKind.Window ? Screen.FromRectangle(item.Frame).Bounds != surface.Monitor : !item.Bounds.IntersectsWith(surface.Monitor)) continue;
                 var backing = AcquireBacking(surface, item, slot);
                 if (Acquire(surface, item, slot) is not { } sprite) continue;
                 var home = sprite.Home;
@@ -1031,7 +1034,10 @@ internal sealed partial class MissionControl : IDisposable
                     ClipTo = tile.Bounds,
                     TileId = tile.Id,
                 });
+                drawn.Add($"{(item.Kind == SceneKind.Wallpaper ? "wallpaper" : $"'{Shorten(DesktopScene.TitleOf(item.Window))}'")} {item.Frame.Width}x{item.Frame.Height} (source {sprite.SourceSize.Width}x{sprite.SourceSize.Height}) -> {to.Width}x{to.Height} at {to.X - tile.Bounds.X},{to.Y - tile.Bounds.Y}");
             }
+            Log.Verbose($"Preview of desktop {tile.Desktop + 1} on the monitor at {surface.Monitor.X},{surface.Monitor.Y}: tile {tile.Bounds.Width}x{tile.Bounds.Height}; {string.Join("; ", drawn)}.");
+            static string Shorten(string title) => title.Length > 24 ? title[..24] : title;
         }
 
         // Highlight ring around the viewed desktop's tile. While panning it glides towards the tile being swiped to.
@@ -1145,7 +1151,7 @@ internal sealed partial class MissionControl : IDisposable
             new LayoutRect(area.X, area.Y, area.Width, area.Height),
             gap: gap);
         var compactArea = area;
-        if (surface.IsPrimary && card is null) // cards keep their previews in view: there's no compact bar to lay out for
+        if (card is null) // cards keep their previews in view: there's no compact bar to lay out for
         {
             var compactTop = LayoutArea(surface).Top - surface.Monitor.Y + (int)(80 * surface.Scale);
             compactArea = Rectangle.FromLTRB(area.Left, compactTop, area.Right, area.Bottom);
@@ -1281,9 +1287,10 @@ internal sealed partial class MissionControl : IDisposable
     private bool ZoomInto(int desktop)
     {
         if (_state != State.Open || DesktopBarBusy || _switcher is null || _scene?.Desktops is null) return false;
-        if (_plans.FirstOrDefault(plan => plan.Tiles.Any(tile => tile.Desktop == desktop)) is not { } zoomPlan) return false;
+        // Every monitor has the desktops' previews: each zooms into its own.
+        var zoomPlans = _plans.Where(plan => plan.Tiles.Any(tile => tile.Desktop == desktop)).ToList();
+        if (zoomPlans.Count == 0) return false;
         if (DeferUntilAwake(() => SwitchTo(desktop))) return true; // sharp thumbnails: wake the scaled copies a frame first
-        var tile = zoomPlan.Tiles.First(tile => tile.Desktop == desktop);
         StopBarReveal();
         RunDeferred(budget: double.PositiveInfinity);
         SetInteractive(false);
@@ -1303,6 +1310,10 @@ internal sealed partial class MissionControl : IDisposable
         // The tile's contents scale up as one picture, from the tile to the whole screen, about the one point that
         // stays put. Like a camera, the size grows by the same ratio each step (linearly, the first few percent of
         // the motion would multiply its size and feel like a jump).
+        var zoomed = 0;
+        foreach (var zoomPlan in zoomPlans)
+        {
+        var tile = zoomPlan.Tiles.First(tile => tile.Desktop == desktop);
         var screen = new Rectangle(Point.Empty, zoomPlan.Surface.Monitor.Size);
         var start = Math.Clamp(tile.Bounds.Width / (double)screen.Width, 0.01, 0.99);
         double Zoomed(double value) => (Math.Pow(start, 1 - value) - start) / (1 - start);
@@ -1327,8 +1338,10 @@ internal sealed partial class MissionControl : IDisposable
         }
         stack.AddRange(zoomPlan.Parts.Where(part => part.Slot == "taskbar").Select(part => part.Sprite));
         zoomPlan.Surface.Restack(stack);
+        zoomed += stack.Count;
+        }
 
-        foreach (var plan in _plans.Where(plan => plan != zoomPlan)) CrossFadeTo(plan, desktop, motion, begin);
+        foreach (var plan in _plans.Where(plan => !zoomPlans.Contains(plan))) CrossFadeTo(plan, desktop, motion, begin);
 
         if (ShowsCards) AnnounceToDocks(open: false);
         _state = State.Closing;
@@ -1337,7 +1350,7 @@ internal sealed partial class MissionControl : IDisposable
         var switchAt = motion.Samples.Where(sample => sample.Value >= 0.85).Select(sample => sample.Time).DefaultIfEmpty(motion.Duration).First();
         _zoom = (desktop, now + switchAt, now + motion.Duration, false);
         _zoomStarted = now;
-        Log.Verbose($"Zoom into desktop {desktop + 1}: {stack.Count} sprites grow out of its tile over {motion.Duration * 1000:0} ms (clock {now:0.000}).");
+        Log.Verbose($"Zoom into desktop {desktop + 1}: {zoomed} sprites grow out of its tile on {zoomPlans.Count} monitor(s) over {motion.Duration * 1000:0} ms (clock {now:0.000}).");
         Interop.Composition.Flush();
         FramesNeeded?.Invoke();
         return true;

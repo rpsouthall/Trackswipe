@@ -98,12 +98,16 @@ internal sealed partial class MissionControl
 
     private void UpdateBarHover(Plan plan, Point point)
     {
-        var primary = _plans.FirstOrDefault(p => p.Tiles.Count > 0);
-        if (primary is null || DesktopBarBusy) return;
+        if (_plans.All(p => p.Tiles.Count == 0) || DesktopBarBusy) return;
         if (_barReveal.Expanded) return; // once revealed, previews stay open for this Mission Control session
-        var compactBottom = primary.Tiles[0].Bounds.Y + (int)Math.Ceiling(36 * primary.Surface.Scale);
-        var expandedBottom = primary.Tiles[0].Bounds.Bottom + (int)Math.Ceiling(48 * primary.Surface.Scale);
-        var expanded = plan == primary && DesktopBarReveal.Hovering(point.Y, compactBottom, expandedBottom, _barReveal.Expanded);
+        // Every monitor has the bar: pointing at any of them opens the previews (on all of them, as one).
+        var expanded = false;
+        if (plan.Tiles.Count > 0)
+        {
+            var compactBottom = plan.Tiles[0].Bounds.Y + (int)Math.Ceiling(36 * plan.Surface.Scale);
+            var expandedBottom = plan.Tiles[0].Bounds.Bottom + (int)Math.Ceiling(48 * plan.Surface.Scale);
+            expanded = DesktopBarReveal.Hovering(point.Y, compactBottom, expandedBottom, _barReveal.Expanded);
+        }
         SetBarExpanded(expanded);
     }
 
