@@ -1104,8 +1104,10 @@ internal sealed partial class MissionControl : IDisposable
         {
             // A dock on every desktop isn't part of any desktop's spread: the real one stays over the overview.
             if (item.OnAllDesktops && item.IsTopmost) continue;
-            // Each window on one monitor: the one most of it is on, or for a minimized one, the one it will come back on.
-            var onThisMonitor = item.IsMinimized ? Screen.FromRectangle(item.Bounds).Bounds == surface.Monitor : item.Bounds.IntersectsWith(surface.Monitor);
+            // Each window on one monitor only: the one most of it is on, or for a minimized one, the one it will come back
+            // on. (A maximized window's invisible borders reach a few pixels into the next monitor, and a window can
+            // straddle two: neither belongs in both overviews.)
+            var onThisMonitor = Screen.FromRectangle(item.IsMinimized ? item.Bounds : item.Frame).Bounds == surface.Monitor;
             if (!onThisMonitor) continue;
             var backing = AcquireBacking(surface, item, "spread");
             if (Acquire(surface, item, "spread") is not { } sprite) continue;
