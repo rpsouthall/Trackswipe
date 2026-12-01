@@ -118,7 +118,9 @@ internal sealed class DesktopScene
         return title.ToString();
     }
 
-    public static DesktopScene Capture(VirtualDesktopInfo? desktops, WindowDesktopLookup lookup, IReadOnlyCollection<IntPtr> exclude)
+    /// <param name="wallpaperFor">Gives the wallpaper of a monitor other than the primary one (the monitor, and the whole desktop's bounds), which Windows has no thumbnail of.</param>
+    public static DesktopScene Capture(VirtualDesktopInfo? desktops, WindowDesktopLookup lookup, IReadOnlyCollection<IntPtr> exclude,
+        Func<Screen, Rectangle, SceneItem>? wallpaperFor = null)
     {
         var known = desktops is { Index: >= 0 };
         var current = known ? desktops!.Index : 0;
@@ -169,6 +171,20 @@ internal sealed class DesktopScene
             switch (className.ToString())
             {
                 case "Progman" or "WorkerW": // wallpaper and desktop icons, shared by every desktop
+                    // With several monitors, where the desktop's window has no picture of its own, its thumbnail is
+                    // the primary monitor's wallpaper alone (at that monitor's size), though the window spans them
+                    // all: it belongs on the primary monitor, and the others' wallpapers are drawn from their images.
+                    if ((GetWindowLongW(window, GWL_EXSTYLE) & WS_EX_NOREDIRECTIONBITMAP) != 0 && Screen.AllScreens is { Length: > 1 } screens &&
+                        screens.FirstOrDefault(screen => screen.Primary) is { } primary)
+                    {
+                        items.Add(new SceneItem(window, primary.Bounds, primary.Bounds, SceneKind.Wallpaper, -1, false));
+                        if (wallpaperFor is not null)
+                        {
+                            var all = screens.Select(screen => screen.Bounds).Aggregate(Rectangle.Union);
+                            foreach (var screen in screens.Where(screen => !screen.Primary)) items.Add(wallpaperFor(screen, all));
+                        }
+                        continue;
+                    }
                     items.Add(new SceneItem(window, bounds, frame, SceneKind.Wallpaper, -1, false));
                     continue;
                 case "Shell_TrayWnd" or "Shell_SecondaryTrayWnd":

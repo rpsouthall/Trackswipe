@@ -11,6 +11,7 @@ internal sealed class Swatches : IDisposable
     private readonly GpuSwatch _overview = GpuSwatch.Solid(OverviewGrey);
     private readonly Dictionary<(Size, Color, bool), GpuSwatch> _rings = new();
     private readonly Dictionary<IntPtr, GpuSwatch> _sources;
+    private readonly MonitorWallpapers _wallpapers = new();
 
     /// <summary>The plain dark grey behind the desktops' cards in the GNOME-style overview (the dock's dash look knows it too).</summary>
     public static readonly Color OverviewGrey = Color.FromArgb(30, 30, 33);
@@ -26,7 +27,10 @@ internal sealed class Swatches : IDisposable
     public IEnumerable<IntPtr> Handles => Array.Empty<IntPtr>();
     public SceneItem Base => _black.Item;
     public SceneItem BackingFor(SceneItem window) => (window.IsDark ? _dark : _light).Item;
-    public bool TryGet(SceneItem item, out GpuSwatch swatch) => _sources.TryGetValue(item.Window, out swatch!);
+    public bool TryGet(SceneItem item, out GpuSwatch swatch) => _sources.TryGetValue(item.Window, out swatch!) || _wallpapers.TryGet(item, out swatch);
+
+    /// <summary>The wallpaper of a monitor other than the primary one, which Windows gives no thumbnail of (see <see cref="MonitorWallpapers"/>).</summary>
+    public SceneItem WallpaperFor(Screen screen, Rectangle virtualScreen) => _wallpapers.ItemFor(screen, virtualScreen);
 
     /// <param name="onTop">
     /// Drawn on the tile itself, a border over its edge (the card layout's previews), rather than a frame standing
@@ -83,5 +87,6 @@ internal sealed class Swatches : IDisposable
     {
         foreach (var source in _sources.Values) source.Dispose();
         _sources.Clear(); _rings.Clear(); _corners.Clear();
+        _wallpapers.Dispose();
     }
 }

@@ -619,7 +619,7 @@ internal sealed partial class OverlayController : IDisposable
         _invalidation.Arm(); // changes from here on mark this capture stale
         _idleLayout = Screen.AllScreens.Select(screen => (screen.Bounds, screen.WorkingArea)).ToArray();
         var exclude = _slideSurfaces.Handles.Concat(_missionSurfaces.Handles).Concat(_peekSurfaces.Handles).Concat(_mission.DecorationHandles).Concat(_swatches.Handles).ToHashSet();
-        return DesktopScene.Capture(VirtualDesktops.Read(), _windowDesktops, exclude);
+        return DesktopScene.Capture(VirtualDesktops.Read(), _windowDesktops, exclude, _swatches.WallpaperFor);
     }
 
 }

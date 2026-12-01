@@ -978,6 +978,9 @@ internal sealed partial class MissionControl : IDisposable
             if (Acquire(surface, _swatches.OverviewBackdrop, "backdrop") is { } backdrop)
                 plan.Parts.Add(new Part(surface, backdrop, screen, screen, 255, 255) { Slot = "backdrop" });
             BuildCard(plan, scene, layout, 0);
+            Log.Verbose($"Overview cards on the monitor at {surface.Monitor.X},{surface.Monitor.Y} ({surface.Monitor.Width}x{surface.Monitor.Height}): " +
+                $"card {Round(layout.Card)}, wallpaper at {string.Join(" ", plan.Parts.Where(part => part.Slot == "card:0").Select(part => part.Sprite.Home))}, " +
+                $"{plan.Parts.Count(part => part.Slot.StartsWith("corner:0"))} corner masks, {plan.Parts.Count(part => part.Slot == "spread")} windows.");
             // The desktops either side show beside the current one: next, before the previews.
             foreach (var layer in new[] { -1, 1 })
                 if (scene.Current + layer >= 0 && scene.Current + layer < scene.DesktopCount)
@@ -1108,8 +1111,8 @@ internal sealed partial class MissionControl : IDisposable
         {
             // A dock on every desktop isn't part of any desktop's spread: the real one stays over the overview.
             if (item.OnAllDesktops && item.IsTopmost) continue;
-            // Minimized windows have no monitor of their own; show them on the primary one.
-            var onThisMonitor = item.IsMinimized ? surface.IsPrimary : item.Bounds.IntersectsWith(surface.Monitor);
+            // Each window on one monitor: the one most of it is on, or for a minimized one, the one it will come back on.
+            var onThisMonitor = item.IsMinimized ? Screen.FromRectangle(item.Bounds).Bounds == surface.Monitor : item.Bounds.IntersectsWith(surface.Monitor);
             if (!onThisMonitor) continue;
             var backing = AcquireBacking(surface, item, "spread");
             if (Acquire(surface, item, "spread") is not { } sprite) continue;
