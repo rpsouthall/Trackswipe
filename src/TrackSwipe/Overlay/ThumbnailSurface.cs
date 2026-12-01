@@ -62,7 +62,8 @@ internal sealed class ThumbnailSurface : NativeWindow, IDisposable
     /// <summary>The surface's window: the monitor less one pixel, so the shell doesn't take it for a full-screen app.</summary>
     public Rectangle WindowBounds { get; }
 
-    public bool IsPrimary { get; }
+    /// <summary>The main monitor of its set: Windows' primary one, or the one a gesture is aimed at (see <see cref="SurfaceSet.Aim"/>).</summary>
+    public bool IsPrimary { get; internal set; }
 
     /// <summary>
     /// A window covering every pixel of a monitor counts as a full-screen app to the shell, which then turns

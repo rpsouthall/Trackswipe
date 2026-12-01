@@ -780,6 +780,13 @@ internal sealed partial class MissionControl : IDisposable
             _reusable.TryAdd((part.Surface, part.Key, part.Slot), part.Sprite);
             if (part.Backing is not null) _reusable.TryAdd((part.Surface, part.Key, part.Slot + "-back"), part.Backing);
         }
+        // A monitor the overview has left (it plays on the one the pointer is on): its thumbnails go, rather than
+        // staying registered on a surface nobody shows. (On a surface that was disposed, they are gone already.)
+        foreach (var part in _plans.Where(plan => !live.Contains(plan.Surface)).SelectMany(plan => plan.Parts))
+        {
+            part.Surface.Remove(part.Sprite);
+            if (part.Backing is not null) part.Surface.Remove(part.Backing);
+        }
         foreach (var plan in _plans)
         {
             plan.Surface.RemoveGroup(plan.BarGroup);

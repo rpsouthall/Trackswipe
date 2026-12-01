@@ -53,6 +53,7 @@ internal sealed partial class OverlayController
         _pendingPress = null;
         _jump = null;
         if (_switcher is null || Busy) return false;
+        AimAt(point); // the slide plays on the monitor whose taskbar was clicked
         if (TaskbarButtons.Latest is not { } known)
         {
             // No lookup yet (just started): judge the press at the release, once one has finished.
@@ -130,6 +131,7 @@ internal sealed partial class OverlayController
         _pendingPress = null;
         _jump = null;
         if (_switcher is null || Busy) return false;
+        AimAtPointer(); // the slide plays on the monitor the dock was clicked on
         var scene = IdleScene();
         if (scene.Desktops is not { } desktops) return false;
         var item = scene.Items.FirstOrDefault(candidate => candidate.Kind == SceneKind.Window && candidate.Window == window);
